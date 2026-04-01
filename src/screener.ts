@@ -1,0 +1,110 @@
+import * as cheerio from "cheerio";
+import { fetchJson, fetchHtml } from "./http.js";
+import {
+  parseRatios,
+  parsePeers,
+  parseShareholding,
+  parseTable,
+} from "./parsers.js";
+
+export const BASE_URL = "https://www.screener.in";
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CacheEntry {
+  data: CompanyData;
+  expiresAt: number;
+}
+
+const cache = new Map<string, CacheEntry>();
+
+export interface SearchResult {
+  id: number;
+  name: string;
+  url: string;
+}
+
+export interface CompanyData {
+  symbol: string;
+  consolidated: boolean;
+  name: string;
+  about: string;
+  bse: string;
+  nse: string;
+  ratios: Record<string, string>;
+  quarterlyResults: Record<string, string>[];
+  profitLoss: Record<string, string>[];
+  balanceSheet: Record<string, string>[];
+  cashFlow: Record<string, string>[];
+  shareholding: Record<string, string>[];
+  peers: Record<string, string>[];
+}
+
+export async function searchCompany(query: string): Promise<SearchResult[]> {
+  const url = `${BASE_URL}/api/company/search/?q=${encodeURIComponent(query)}&v=3`;
+  return fetchJson<SearchResult[]>(url);
+}
+
+export async function getCompanyData(
+  symbol: string,
+  consolidated: boolean
+): Promise<CompanyData> {
+  const cacheKey = `${symbol.toUpperCase()}:${consolidated}`;
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) return cached.data;
+
+  const path = consolidated
+    ? `/company/${symbol}/consolidated/`
+    : `/company/${symbol}/`;
+  const html = await fetchHtml(`${BASE_URL}${path}`);
+  const $ = cheerio.load(html);
+
+  const name = $("h1.margin-0, h1.shrink-text").first().text().trim();
+  const about = $(".about p, #company-profile p, .about-section p").first().text().replace(/\s+/g, " ").trim();
+  const bse = $('a[href*="bseindia"]').first().text().replace(/\s+/g, " ").trim().replace(/^BSE:\s*/i, "");
+  const nse = $('a[href*="nseindia"]').first().text().replace(/\s+/g, " ").trim().replace(/^NSE:\s*/i, "");
+
+  const ratios = parseRatios($);
+
+  const quarterlyResults = (() => {
+    const t = $("#quarters table")[0];
+    return t ? parseTable($, t) : [];
+  })();
+
+  const profitLoss = (() => {
+    const t = $("#profit-loss table")[0];
+    return t ? parseTable($, t) : [];
+  })();
+
+  const balanceSheet = (() => {
+    const t = $("#balance-sheet table")[0];
+    return t ? parseTable($, t) : [];
+  })();
+
+  const cashFlow = (() => {
+    const t = $("#cash-flow table")[0];
+    return t ? parseTable($, t) : [];
+  })();
+
+  const shareholding = parseShareholding($);
+  const peers = parsePeers($);
+
+  const data: CompanyData = {
+    symbol: symbol.toUpperCase(),
+    consolidated,
+    name,
+    about,
+    bse,
+    nse,
+    ratios,
+    quarterlyResults,
+    profitLoss,
+    balanceSheet,
+    cashFlow,
+    shareholding,
+    peers,
+  };
+
+  cache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  return data;
+}

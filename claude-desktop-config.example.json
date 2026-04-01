@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "screener": {
+      "command": "node",
+      "args": ["/absolute/path/to/screener-mcp/dist/index.js"]
+    }
+  }
+}
