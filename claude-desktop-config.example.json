@@ -2,7 +2,11 @@
   "mcpServers": {
     "screener": {
       "command": "node",
-      "args": ["/absolute/path/to/screener-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/screener-mcp/dist/index.js"],
+      "env": {
+        "SCREENER_SESSION_ID": "your-sessionid-cookie-value",
+        "SCREENER_CSRF_TOKEN": "your-csrftoken-cookie-value"
+      }
     }
   }
 }

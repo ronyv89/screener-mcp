@@ -4,7 +4,7 @@ import {
   ListToolsRequestSchema,
   Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { searchCompany, getCompanyData, CompanyData } from "./screener.js";
+import { searchCompany, getCompanyData, runScreen, CompanyData } from "./screener.js";
 
 type Field = "ratios" | "quarterly_results" | "profit_loss" | "balance_sheet" | "cash_flow" | "shareholding" | "peers";
 
@@ -54,6 +54,31 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ["symbol"],
+    },
+  },
+  {
+    name: "run_screen",
+    description:
+      "Run a custom multi-criteria stock screen on screener.in using their query syntax, e.g. " +
+      "'Market Capitalization > 500 AND Return on equity > 15 AND Price to Earning < 20 AND Sales growth 3Years > 10'. " +
+      "Requires an authenticated screener.in session: the SCREENER_SESSION_ID environment variable must be set to the " +
+      "'sessionid' cookie value from a logged-in screener.in browser session. Returns matching companies with whatever " +
+      "columns screener.in displays for that query, and whether more pages of results exist.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description:
+            "screener.in query syntax combining criteria with AND, e.g. 'Market Capitalization > 500 AND Return on capital employed > 20'",
+        },
+        page: {
+          type: "number",
+          description: "Page number of results to fetch (default 1)",
+          default: 1,
+        },
+      },
+      required: ["query"],
     },
   },
 ];
@@ -111,6 +136,14 @@ export function createServer(): Server {
           const selectedFields = fields && fields.length > 0 ? fields : ALL_FIELDS;
           return {
             content: [{ type: "text", text: JSON.stringify(pickFields(data, selectedFields)) }],
+          };
+        }
+
+        case "run_screen": {
+          const { query, page = 1 } = args as { query: string; page?: number };
+          const result = await runScreen(query, page);
+          return {
+            content: [{ type: "text", text: JSON.stringify(result) }],
           };
         }
 
