@@ -8,22 +8,30 @@ export function parseTable(
   const colHeaders: string[] = [];
   const rows: Record<string, string>[] = [];
 
+  // Most tables use <thead><tr><th>, but screener.in's screen-results table
+  // puts its header <tr> (all <th>, no <td>) as the first row of <tbody>.
+  // Treat the first all-<th> row anywhere in the table as the header row.
   $(tableEl)
-    .find("thead tr th")
-    .each((_, th) => {
-      colHeaders.push($(th).text().trim());
-    });
-
-  $(tableEl)
-    .find("tbody tr")
+    .find("tr")
     .each((_, tr) => {
-      const row: Record<string, string> = {};
-      $(tr)
-        .find("td")
-        .each((i, td) => {
-          const key = colHeaders[i] ?? `col_${i}`;
-          row[key] = $(td).text().replace(/\s+/g, " ").trim();
+      const $tr = $(tr);
+      const thCells = $tr.find("th");
+      const tdCells = $tr.find("td");
+
+      if (colHeaders.length === 0 && thCells.length > 0 && tdCells.length === 0) {
+        thCells.each((_, th) => {
+          colHeaders.push($(th).text().replace(/\s+/g, " ").trim());
         });
+        return;
+      }
+
+      if (tdCells.length === 0) return;
+
+      const row: Record<string, string> = {};
+      tdCells.each((i, td) => {
+        const key = colHeaders[i] ?? `col_${i}`;
+        row[key] = $(td).text().replace(/\s+/g, " ").trim();
+      });
       if (Object.keys(row).length > 0) rows.push(row);
     });
 
@@ -54,4 +62,24 @@ export function parseShareholding(
   const table = section.find("table")[0];
   if (!table) return [];
   return parseTable($, table);
+}
+
+export function findScreenResultsTable($: cheerio.CheerioAPI) {
+  return $("#result_table table, table#result_table, table.data-table")[0];
+}
+
+export function isLoginWall($: cheerio.CheerioAPI): boolean {
+  return (
+    $("table").length === 0 &&
+    ($('input[name="password"]').length > 0 ||
+      $('input[name="password1"]').length > 0)
+  );
+}
+
+export function hasNextScreenPage($: cheerio.CheerioAPI): boolean {
+  return (
+    $(".pagination a, a[rel='next']")
+      .filter((_, el) => $(el).text().trim().toLowerCase() === "next")
+      .length > 0
+  );
 }

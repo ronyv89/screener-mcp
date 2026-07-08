@@ -17,6 +17,7 @@ An MCP (Model Context Protocol) server that provides financial data for Indian l
 |------|-------------|
 | `search_company` | Search for a company by name or ticker |
 | `get_company_data` | Financial data for a company. Use the optional `fields` parameter to fetch only what you need |
+| `run_screen` | Run a custom multi-criteria screen (e.g. `PE < 15 AND Sales growth 3Years > 20`) using screener.in's query syntax. **Requires authentication** — see below. |
 
 ### `get_company_data` fields
 
@@ -33,6 +34,17 @@ Pass a `fields` array to limit the response to only the sections you need:
 | `peers` | Peer comparison table |
 
 Omit `fields` to fetch all sections at once.
+
+### `run_screen` — authentication
+
+screener.in's preset screens are public, but running an arbitrary custom query (e.g. combining PE, sales growth, ROCE, etc.) requires a logged-in session. To use `run_screen`:
+
+1. Log in at [screener.in](https://www.screener.in) in your browser.
+2. Open DevTools → Application (Chrome) / Storage (Firefox) → Cookies → `https://www.screener.in`.
+3. Copy the value of the `sessionid` cookie.
+4. Set it as the `SCREENER_SESSION_ID` environment variable for this MCP server (see config examples below). `SCREENER_CSRF_TOKEN` (the `csrftoken` cookie) is optional but can be set the same way.
+
+This cookie is your live login session — treat it like a password. It typically expires after a couple of weeks, at which point `run_screen` will return an authentication error and you'll need to repeat the steps above.
 
 ## Prerequisites
 
@@ -60,11 +72,17 @@ Add the following to your Claude Desktop config file:
   "mcpServers": {
     "screener": {
       "command": "node",
-      "args": ["/absolute/path/to/screener-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/screener-mcp/dist/index.js"],
+      "env": {
+        "SCREENER_SESSION_ID": "your-sessionid-cookie-value",
+        "SCREENER_CSRF_TOKEN": "your-csrftoken-cookie-value"
+      }
     }
   }
 }
 ```
+
+The `env` block is only needed for `run_screen` (custom multi-criteria screens) — see [Authentication](#run_screen--authentication) above. Omit it if you only need `search_company` / `get_company_data`.
 
 Restart Claude Desktop after saving the config.
 
@@ -76,10 +94,16 @@ Run this command after building (replace the path with where you cloned the repo
 claude mcp add screener -- node "/absolute/path/to/screener-mcp/dist/index.js"
 ```
 
-Add `--scope global` to make it available in all projects:
+Add `--scope user` to make it available in all projects:
 
 ```bash
-claude mcp add --scope global screener -- node "/absolute/path/to/screener-mcp/dist/index.js"
+claude mcp add --scope user screener -- node "/absolute/path/to/screener-mcp/dist/index.js"
+```
+
+To enable `run_screen`, pass the session cookie as an environment variable with `-e`:
+
+```bash
+claude mcp add --scope user screener -e SCREENER_SESSION_ID=your-sessionid-cookie-value -- node "/absolute/path/to/screener-mcp/dist/index.js"
 ```
 
 ## Development

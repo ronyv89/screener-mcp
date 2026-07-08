@@ -17,8 +17,21 @@ export async function fetchJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, { headers: HEADERS });
+function authCookieHeader(): Record<string, string> {
+  const sessionId = process.env.SCREENER_SESSION_ID;
+  const csrfToken = process.env.SCREENER_CSRF_TOKEN;
+  if (!sessionId) return {};
+  const cookie = csrfToken
+    ? `sessionid=${sessionId}; csrftoken=${csrfToken}`
+    : `sessionid=${sessionId}`;
+  return { Cookie: cookie };
+}
+
+export async function fetchHtml(url: string, authenticated = false): Promise<string> {
+  const headers = authenticated
+    ? { ...HEADERS, ...authCookieHeader() }
+    : HEADERS;
+  const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res.text();
 }

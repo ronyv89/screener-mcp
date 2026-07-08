@@ -4,6 +4,7 @@ import { jest, describe, it, expect, beforeAll, beforeEach } from "@jest/globals
 
 const mockSearchCompany = jest.fn<() => Promise<unknown>>();
 const mockGetCompanyData = jest.fn<() => Promise<unknown>>();
+const mockRunScreen = jest.fn<() => Promise<unknown>>();
 
 // Capture request handlers registered by createServer() in insertion order:
 //   handlers[0] → ListToolsRequestSchema handler
@@ -24,6 +25,7 @@ jest.unstable_mockModule("@modelcontextprotocol/sdk/server/index.js", () => ({
 jest.unstable_mockModule("../screener.js", () => ({
   searchCompany: mockSearchCompany,
   getCompanyData: mockGetCompanyData,
+  runScreen: mockRunScreen,
 }));
 
 const { createServer, TOOLS } = await import("../server.js");
@@ -43,14 +45,15 @@ beforeAll(() => {
 beforeEach(() => {
   mockSearchCompany.mockReset();
   mockGetCompanyData.mockReset();
+  mockRunScreen.mockReset();
 });
 
 // ─── TOOLS list ──────────────────────────────────────────────────────────────
 
 describe("TOOLS", () => {
-  it("exports two tool definitions", () => {
+  it("exports three tool definitions", () => {
     const names = TOOLS.map((t) => t.name);
-    expect(names).toEqual(["search_company", "get_company_data"]);
+    expect(names).toEqual(["search_company", "get_company_data", "run_screen"]);
   });
 });
 
@@ -169,6 +172,54 @@ describe("get_company_data", () => {
     })) as { content: { text: string }[] };
 
     expect(result.content[0].text).not.toMatch(/\n/);
+  });
+});
+
+describe("run_screen", () => {
+  const mockResult = {
+    query: "Market Capitalization > 500",
+    page: 1,
+    columns: ["Name", "CMP Rs.", "P/E"],
+    rows: [{ Name: "TCS", "CMP Rs.": "3500", "P/E": "28" }],
+    hasNextPage: false,
+  };
+
+  it("forwards query and default page to runScreen", async () => {
+    mockRunScreen.mockResolvedValueOnce(mockResult);
+
+    await callTool("run_screen", { query: "Market Capitalization > 500" });
+
+    expect(mockRunScreen).toHaveBeenCalledWith("Market Capitalization > 500", 1);
+  });
+
+  it("forwards an explicit page number", async () => {
+    mockRunScreen.mockResolvedValueOnce({ ...mockResult, page: 2 });
+
+    await callTool("run_screen", { query: "Market Capitalization > 500", page: 2 });
+
+    expect(mockRunScreen).toHaveBeenCalledWith("Market Capitalization > 500", 2);
+  });
+
+  it("returns JSON-serialised screen results", async () => {
+    mockRunScreen.mockResolvedValueOnce(mockResult);
+
+    const result = (await callTool("run_screen", {
+      query: "Market Capitalization > 500",
+    })) as { content: { type: string; text: string }[] };
+
+    expect(result.content[0].type).toBe("text");
+    expect(JSON.parse(result.content[0].text)).toEqual(mockResult);
+  });
+
+  it("surfaces auth errors as isError=true", async () => {
+    mockRunScreen.mockRejectedValueOnce(new Error("SCREENER_SESSION_ID is not set."));
+
+    const result = (await callTool("run_screen", {
+      query: "Market Capitalization > 500",
+    })) as { content: { text: string }[]; isError: boolean };
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("Error: SCREENER_SESSION_ID is not set.");
   });
 });
 
